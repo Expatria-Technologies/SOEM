@@ -71,3 +71,5 @@ void ufc_cycle_run(ecx_contextt *ctx, const ufc_cycle_cfg_t *cfg,
 // extended to 64 bits; call at least every ~20 s to catch wraps).
 uint64_t ufc_cyc_now(void);
 uint32_t ufc_cyc_to_ns(uint64_t cyc);
+// false if the DWT counter is not counting and the 1 us timer is used instead
+bool ufc_cyc_is_dwt(void);

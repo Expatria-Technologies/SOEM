@@ -218,6 +218,11 @@ int main(void)
 
         uint64_t cyc = stats.cycles;
         if (cyc == 0) continue;
+        static bool told;
+        if (!told) {
+            told = true;
+            printf("cycle timer: %s\n", ufc_cyc_is_dwt() ? "DWT CYCCNT (5 ns)" : "1 MHz TIMER fallback (DWT not counting)");
+        }
         printf("[%s AL %02x] %" PRIu64 " cyc (%" PRIu64 "/s) wkc %d/%d low %lu noframe %lu overrun %lu | "
                "late max %lu ns | rtt %lu..%lu us | dc err %ld..%ld ns toff %ld ns\n",
                state_name(app_state), al_state, cyc, cyc - last_cycles,

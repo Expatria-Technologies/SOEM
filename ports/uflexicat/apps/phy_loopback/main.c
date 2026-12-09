@@ -30,7 +30,7 @@
 #endif
 
 #define ETHERTYPE_TEST     0x88B5   // IEEE local experimental
-#define RX_TIMEOUT_US      2000
+#define RX_TIMEOUT_US      500    // 1514 B is ~122 us on the wire
 
 static uint8_t mac[6];
 static uint8_t tx_buf[RMII_MAX_FRAME_NOFCS];

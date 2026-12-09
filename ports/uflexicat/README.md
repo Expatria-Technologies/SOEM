@@ -47,7 +47,12 @@ Code extension) is fine. With Ubuntu's toolchain, configure with
 | REF_CLK (PIO, sysclk/4) | GP18 |
 | PHY nRST (pull-down on board) | GP1 |
 | MDC / MDIO | GP19 / GP20 |
-| SPI0 to grblHAL (later) | GP2–GP5 |
+| SPI0 to grblHAL (later): SCLK, MOSI, MISO, CS0 | GP2, GP3, GP4, GP5 |
+| I2C1 SDA / SCL | GP6 / GP7 |
+| DAT_RDY | GP8 |
+
+Checked against schematic rev A3 (2026-12-07). The module is a Pico 2
+(RP2350A), so `PICO_BOARD=pico2` is correct.
 
 The PHY is held in reset until the PIO REF_CLK has run for 1 ms.
 
@@ -78,7 +83,9 @@ trim. Keys: `o` re-request OP, `i` INIT, `c` clear.
 ## Cyclic engine (common/ufc_cycle.c)
 
 - Spin-waits on the M33 DWT cycle counter, so the send time has 5 ns
-  resolution. This is the "option 1" timer from the design notes, using the
+  resolution. If the counter isn't running (Secure-state counting needs
+  debug enabled, which stock parts allow), it falls back to the 1 MHz timer
+  and the DC test prints which one it uses. This is the "option 1" timer from the design notes, using the
   CPU counter rather than PWM.
 - Each cycle runs `pre_send` → send → receive → `post_recv` → DC follow
   → `slack`. The grblHAL SPI process image will plug into `pre_send` and

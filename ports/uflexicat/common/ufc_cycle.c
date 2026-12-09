@@ -7,19 +7,36 @@
 #include "hardware/structs/m33.h"
 
 static uint32_t cyc_per_us;   // sysclk MHz
+static bool use_dwt;
 
+// On Armv8-M the DWT cycle counter does not count in Secure state unless
+// secure non-invasive debug is allowed. Stock RP2350 parts allow it, but a
+// chip with debug locked in OTP would not, so check and fall back to the
+// 1 MHz timer (send time then quantised to 1 us).
 static void cyc_init(void)
 {
+    cyc_per_us = clock_get_hz(clk_sys) / 1000000u;
     m33_hw->demcr |= M33_DEMCR_TRCENA_BITS;
     m33_hw->dwt_cyccnt = 0;
     m33_hw->dwt_ctrl |= M33_DWT_CTRL_CYCCNTENA_BITS;
-    cyc_per_us = clock_get_hz(clk_sys) / 1000000u;
+    uint32_t a = m33_hw->dwt_cyccnt;
+    busy_wait_us_32(10);
+    uint32_t b = m33_hw->dwt_cyccnt;
+    use_dwt = (b - a) > cyc_per_us * 5u;
+}
+
+bool ufc_cyc_is_dwt(void)
+{
+    return use_dwt;
 }
 
 uint64_t __not_in_flash_func(ufc_cyc_now)(void)
 {
     static uint32_t last;
     static uint64_t high;
+    if (!use_dwt) {
+        return time_us_64() * cyc_per_us;
+    }
     uint32_t now = m33_hw->dwt_cyccnt;
     if (now < last) {
         high += 1ull << 32;
