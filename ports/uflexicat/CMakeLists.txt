@@ -1,0 +1,67 @@
+# uFlexiCAT EtherCAT MainDevice coprocessor: SOEM on RP2350 + PIO RMII.
+#
+#   git submodule update --init ports/uflexicat/lib/pico-raw-rmii-link
+#   cmake -S ports/uflexicat -B build/uflexicat -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk
+#   ninja -C build/uflexicat
+#
+# Pico SDK 2.1+ (tested with 2.2.0). PICO_BOARD defaults to pico2 (RP2350A);
+# set -DPICO_BOARD=... for an RP2354 board file once one exists.
+
+cmake_minimum_required(VERSION 3.28)
+
+set(PICO_BOARD pico2 CACHE STRING "Board type")
+include(pico_sdk_import.cmake)
+
+project(uflexicat C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+
+# --- pico-raw-rmii-link (submodule by default) ---
+set(PICO_RMII_LINK_PATH ${CMAKE_CURRENT_LIST_DIR}/lib/pico-raw-rmii-link
+    CACHE PATH "Path to pico-raw-rmii-link")
+if (NOT EXISTS ${PICO_RMII_LINK_PATH}/pico_rmii_link.cmake)
+  message(FATAL_ERROR "pico-raw-rmii-link not found at ${PICO_RMII_LINK_PATH}. "
+                      "Run: git submodule update --init ports/uflexicat/lib/pico-raw-rmii-link")
+endif()
+include(${PICO_RMII_LINK_PATH}/pico_rmii_link.cmake)
+
+# --- SOEM, sized for a small MCU (set before add_subdirectory) ---
+set(EC_MAXSLAVE 32 CACHE STRING "max. number of slaves in array")
+set(EC_MAXBUF 16 CACHE STRING "number of frame buffers per channel")
+set(EC_MBXPOOLSIZE 8 CACHE STRING "number of mailboxes in pool")
+set(EC_MAXODLIST 512 CACHE STRING "max entries in Object Description list")
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../.. soem)
+
+# --- shared board + cyclic engine ---
+add_library(ufc_common INTERFACE)
+target_sources(ufc_common INTERFACE
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_board.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_cycle.c
+)
+target_include_directories(ufc_common INTERFACE ${CMAKE_CURRENT_LIST_DIR}/common)
+target_link_libraries(ufc_common INTERFACE
+  soem
+  pico_rmii_link
+  pico_stdlib
+  pico_multicore
+  hardware_pio
+  hardware_dma
+  hardware_vreg
+  hardware_clocks
+)
+
+function(ufc_app name)
+  add_executable(${name} ${ARGN})
+  target_link_libraries(${name} ufc_common)
+  target_compile_options(${name} PRIVATE -Wall -Wextra -Wno-unused-parameter)
+  pico_enable_stdio_usb(${name} 1)
+  pico_enable_stdio_uart(${name} 0)
+  pico_add_extra_outputs(${name})
+endfunction()
+
+ufc_app(ufc_phy_loopback apps/phy_loopback/main.c)
+ufc_app(ufc_slaveinfo    apps/slaveinfo/main.c ${CMAKE_CURRENT_LIST_DIR}/../../samples/slaveinfo/slaveinfo.c)
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/../../samples/slaveinfo/slaveinfo.c
+  PROPERTIES COMPILE_DEFINITIONS "main=soem_slaveinfo_main"
+             COMPILE_OPTIONS "-Wno-format;-Wno-unused-variable;-Wno-sign-compare")
+ufc_app(ufc_dc_sync_test apps/dc_sync_test/main.c)

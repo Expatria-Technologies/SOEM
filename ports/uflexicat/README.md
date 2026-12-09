@@ -1,0 +1,107 @@
+# uFlexiCAT: SOEM on RP2350 with a PIO RMII MAC
+
+EtherCAT MainDevice firmware for the uFlexiCAT daughtercard: an RP2350
+(RP2354) at 200 MHz with a LAN8720A PHY driven by
+[pico-raw-rmii-link](https://github.com/andrewmarles/pico-raw-rmii-link)
+(PIO + DMA, no hardware MAC). This directory holds the board support, the
+DC-locked cyclic engine and the bring-up apps. The SOEM port itself is in
+`osal/pico`, `oshw/pico` and `cmake/PICO.cmake`.
+
+Status: builds clean with Pico SDK 2.2.0. **Not yet run on hardware.**
+
+## Build
+
+```sh
+git submodule update --init ports/uflexicat/lib/pico-raw-rmii-link
+cmake -S ports/uflexicat -B build/uflexicat -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk
+ninja -C build/uflexicat
+```
+
+Outputs `ufc_phy_loopback.uf2`, `ufc_slaveinfo.uf2`, `ufc_dc_sync_test.uf2`.
+Console is USB CDC. Each app waits a few seconds for the port to open.
+
+Options (pass as `-D...` in `CFLAGS` or add to the target):
+
+| Define | Default | Meaning |
+| --- | --- | --- |
+| `UFC_REFCLK_PHASE` | 0 | REF_CLK phase vs. TX data, 0..3 × 5 ns |
+| `UFC_RX_SAMPLE_DELAY` | 3 | RX sample point after SFD, sysclk cycles (5 ns) |
+| `UFC_PIN_DEBUG` | -1 | Scope marker GPIO, high from cycle start to frame back |
+| `UFC_CYCLE_NS` | 250000 | Cycle time (4 kHz) |
+| `UFC_SYNC0_SHIFT_NS` | 125000 | SYNC0 shift after the DC cycle boundary |
+| `UFC_SAFEOP_SETTLE_CYCLES` | 6000 | Cycles in SAFE_OP before requesting OP |
+
+Override the rmii-link checkout with `-DPICO_RMII_LINK_PATH=...`.
+
+Toolchain note: Ubuntu's packaged `arm-none-eabi` newlib does not define the
+64-bit `PRIx64` macros. The ARM GNU toolchain (as installed by the Pico VS
+Code extension) is fine. With Ubuntu's toolchain, configure with
+`CFLAGS=-D__int64_t_defined=1`.
+
+## Board (common/ufc_board.h)
+
+| Function | Pins |
+| --- | --- |
+| RMII TX (TXD0, TXD1, TX_EN) | GP12, GP13, GP14 |
+| RMII RX (RXD0, RXD1, CRS_DV) | GP15, GP16, GP17 |
+| REF_CLK (PIO, sysclk/4) | GP18 |
+| PHY nRST (pull-down on board) | GP1 |
+| MDC / MDIO | GP19 / GP20 |
+| SPI0 to grblHAL (later) | GP2–GP5 |
+
+The PHY is held in reset until the PIO REF_CLK has run for 1 ms.
+
+## Bring-up apps, mapped to the bring-up plan
+
+**Stages 3–4: `ufc_phy_loopback`.** Reads the LAN8720A over MDIO (ID
+0007/C0Fx, straps MODE=111 and PHYAD=0, EDPWRDOWN=0) and scans addresses if
+address 0 is silent. It then sets BMCR=0x6100 (near-end loopback, 100FD) and
+sweeps REF_CLK phase 0..3 × RX delay 0..12 with PRBS frames of 60–1514 bytes,
+comparing every byte. It prints the pass matrix, picks the centre of the
+widest passing RX window and soaks there. The pass criterion is 10⁶ frames
+with zero errors. Keys: `s` sweep, `r` registers, `c` clear.
+
+**Stage 6: `ufc_slaveinfo`.** SOEM's own `samples/slaveinfo/slaveinfo.c`,
+compiled unchanged with `main` renamed, so you can diff its output against
+Linux slaveinfo on the same slave. It runs with `-map` first. Keys: `m`, `s`
+(`-sdo`), anything else for plain output.
+
+**Stages 7–8: `ufc_dc_sync_test`.** Core 1 owns EtherCAT. It configures the
+slaves with manual state change, runs `ecx_configdc`, and sets
+`ecx_dcsync0(cycle, shift)` on every DC slave before SAFE_OP. It then cycles
+at 4 kHz for 1.5 s in SAFE_OP so the slaves' DC loops converge, and requests
+OP. Outputs stay zero, so a CiA 402 drive stays disabled. Core 0 prints once
+a second: cycles/s, WKC, missed frames, overruns, worst wake-up lateness,
+round trip min..max, and DC phase error min..max with the current period
+trim. Keys: `o` re-request OP, `i` INIT, `c` clear.
+
+## Cyclic engine (common/ufc_cycle.c)
+
+- Spin-waits on the M33 DWT cycle counter, so the send time has 5 ns
+  resolution. This is the "option 1" timer from the design notes, using the
+  CPU counter rather than PWM.
+- Each cycle runs `pre_send` → send → receive → `post_recv` → DC follow
+  → `slack`. The grblHAL SPI process image will plug into `pre_send` and
+  `post_recv`. Mailbox and state handling go in `slack`, which must finish
+  before the next cycle start or the cycle counts as an overrun.
+- The DC follow loop is SOEM's `ec_sync` PI loop (from ec_sample) on
+  `ctx->DCtime`. It trims the master period so the frame passes the
+  reference clock at `sync_offset_ns` into each DC cycle, and SYNC0 fires
+  `shift_ns` later.
+
+## Port notes
+
+- `osal/pico`: monotonic time is the 1 MHz system timer. `osal_current_time`
+  is uptime plus 2000-01-01, so DC system time starts at uptime. Mutexes are
+  Pico SDK `mutex_t`, safe across cores. `osal_thread_create` can start one
+  thread, on core 1.
+- `oshw/pico`: send and receive go straight to `rmii_send_frame` and
+  `rmii_recv_frame`. The application initialises the PHY and RMII before
+  `ecx_init()`, and the ifname is ignored. There is no cable redundancy (one
+  port).
+- SOEM is sized down in `CMakeLists.txt` (32 slaves, 8 mailboxes). The DC
+  test uses about 100 KB of RAM.
+- To revisit on hardware: hot paths still run from XIP flash, the RX
+  end-of-frame handling has not been checked against CRS_DV toggling at end
+  of frame, and the 1.15 V / 200 MHz overclock needs qualifying over
+  temperature.
