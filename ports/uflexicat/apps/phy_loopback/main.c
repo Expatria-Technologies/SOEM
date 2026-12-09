@@ -21,6 +21,7 @@
 #include "ufc_board.h"
 #include "PicoRawRMII_Driver.h"
 #include "PicoRawRMII_MDIO.h"
+#include "ufc_lbtest.h"
 
 #ifndef UFC_SWEEP_RX_MAX
 #define UFC_SWEEP_RX_MAX   12
@@ -29,70 +30,7 @@
 #define UFC_SWEEP_FRAMES   2000
 #endif
 
-#define ETHERTYPE_TEST     0x88B5   // IEEE local experimental
-#define RX_TIMEOUT_US      500    // 1514 B is ~122 us on the wire
-
-static uint8_t mac[6];
-static uint8_t tx_buf[RMII_MAX_FRAME_NOFCS];
-static uint8_t rx_buf[RMII_MAX_FRAME_NOFCS];
 static uint8_t phy_addr = UFC_PHY_ADDR;
-
-typedef struct {
-    uint32_t sent, ok, bad_data, bad_len, lost;
-} lb_stats_t;
-
-static uint32_t xorshift32(uint32_t *s)
-{
-    uint32_t x = *s;
-    x ^= x << 13;
-    x ^= x >> 17;
-    x ^= x << 5;
-    return *s = x;
-}
-
-static uint16_t build_frame(uint32_t seq, uint32_t *len_rng)
-{
-    uint16_t len = (uint16_t)(60 + xorshift32(len_rng) % (1514 - 60 + 1));
-    memset(tx_buf, 0xFF, 6);
-    memcpy(tx_buf + 6, mac, 6);
-    tx_buf[12] = ETHERTYPE_TEST >> 8;
-    tx_buf[13] = ETHERTYPE_TEST & 0xFF;
-    memcpy(tx_buf + 14, &seq, 4);
-    tx_buf[18] = (uint8_t)len;
-    tx_buf[19] = (uint8_t)(len >> 8);
-    uint32_t prbs = seq * 2654435761u + 1u;
-    for (uint16_t i = 20; i < len; i++) {
-        tx_buf[i] = (uint8_t)xorshift32(&prbs);
-    }
-    return len;
-}
-
-// Send one frame and wait for it to come back through the PHY.
-static void loop_one(uint32_t seq, uint32_t *len_rng, lb_stats_t *st)
-{
-    uint16_t len = build_frame(seq, len_rng);
-    st->sent++;
-    if (!rmii_send_frame(tx_buf, len)) {
-        st->lost++;
-        return;
-    }
-    absolute_time_t until = make_timeout_time_us(RX_TIMEOUT_US);
-    while (absolute_time_diff_us(get_absolute_time(), until) > 0) {
-        uint16_t n = rmii_recv_frame(rx_buf, sizeof(rx_buf));
-        if (n == 0) continue;
-        if (n < 20 || rx_buf[12] != (ETHERTYPE_TEST >> 8) || rx_buf[13] != (ETHERTYPE_TEST & 0xFF)) {
-            continue;   // not ours
-        }
-        uint32_t rseq;
-        memcpy(&rseq, rx_buf + 14, 4);
-        if (rseq != seq) continue;  // stale frame from an earlier timeout
-        if (n != len) { st->bad_len++; return; }
-        if (memcmp(rx_buf, tx_buf, len) != 0) { st->bad_data++; return; }
-        st->ok++;
-        return;
-    }
-    st->lost++;   // includes frames dropped for bad FCS (see rmii stats)
-}
 
 static void dump_phy(void)
 {
@@ -155,10 +93,8 @@ static int sweep(void)
         for (int d = 0; d <= UFC_SWEEP_RX_MAX; d++) {
             rmii_set_rx_sample_delay((uint8_t)d);
             sleep_us(200);
-            while (rmii_recv_frame(rx_buf, sizeof(rx_buf))) { }   // flush
-            lb_stats_t st = {0};
-            uint32_t len_rng = 0x1234567u + (uint32_t)(ph * 100 + d);
-            for (int i = 0; i < UFC_SWEEP_FRAMES; i++) loop_one(seq++, &len_rng, &st);
+            ufc_lbtest_stats_t st = {0};
+            ufc_lbtest_run(UFC_SWEEP_FRAMES, &seq, &st);
             pass[ph][d] = (st.ok == st.sent);
             printf(" %4lu/%-4lu", (unsigned long)st.ok, (unsigned long)st.sent);
         }
@@ -200,7 +136,6 @@ int main(void)
     if (!ufc_board_rmii_init(UFC_REFCLK_PHASE, UFC_RX_SAMPLE_DELAY)) {
         for (;;) tight_loop_contents();
     }
-    rmii_get_mac(mac);
 
     if (find_phy()) dump_phy();
     phy_loopback_on();
@@ -208,11 +143,11 @@ int main(void)
 
     sweep();
 
-    lb_stats_t soak = {0};
-    uint32_t seq = 0, len_rng = 0xC0FFEEu;
+    ufc_lbtest_stats_t soak = {0};
+    uint32_t seq = 0;
     absolute_time_t next = make_timeout_time_ms(1000);
     for (;;) {
-        loop_one(seq++, &len_rng, &soak);
+        ufc_lbtest_run(1, &seq, &soak);
 
         if (absolute_time_diff_us(get_absolute_time(), next) <= 0) {
             next = make_timeout_time_ms(1000);

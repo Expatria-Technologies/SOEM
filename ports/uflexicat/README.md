@@ -17,7 +17,9 @@ cmake -S ports/uflexicat -B build/uflexicat -G Ninja -DPICO_SDK_PATH=/path/to/pi
 ninja -C build/uflexicat
 ```
 
-Outputs `ufc_phy_loopback.uf2`, `ufc_slaveinfo.uf2`, `ufc_dc_sync_test.uf2`.
+Outputs `ufc_console.uf2` (the main firmware with a command shell), plus the
+scripted bring-up apps `ufc_phy_loopback.uf2`, `ufc_slaveinfo.uf2` and
+`ufc_dc_sync_test.uf2`.
 Console is USB CDC. Each app waits a few seconds for the port to open.
 
 Options (pass as `-D...` in `CFLAGS` or add to the target):
@@ -55,6 +57,52 @@ Checked against schematic rev A3 (2026-12-07). The module is a Pico 2
 (RP2350A), so `PICO_BOARD=pico2` is correct.
 
 The PHY is held in reset until the PIO REF_CLK has run for 1 ms.
+
+## Command shell (`ufc_console`)
+
+A USB-CDC shell on core 0. Core 1 owns RMII and SOEM, and the shell reaches
+it only through a request channel (`ufc_ec_request`). Core 1 picks requests
+up in its idle loop or in the cycle slack, so the shell never holds a lock
+the 4 kHz loop needs. Type `help` for the list.
+
+| Group | Commands |
+| --- | --- |
+| system | `version`, `uptime`, `clocks`, `reboot`, `bootsel` |
+| config | `params [prefix]`, `get <name>`, `set <name> <value>` |
+| phy | `phy`, `mdio r/w`, `loopback on/off`, `lbtest [n]`, `sweep [n] [max]` |
+| ethercat | `scan`, `start`, `stop`, `state safeop/op/init`, `slaves`, `sdo r/w ...`, `stats [clear]` |
+
+Parameters (`params` lists them with ranges): `ec.cycle_ns`,
+`ec.sync0_shift_ns`, `ec.dc`, `ec.auto_op`, `ec.settle_cycles`,
+`ec.sync_offset_ns`, `ec.kp`, `ec.ki`, `ec.debug_gpio`, `rmii.rx_delay`,
+`rmii.refclk_phase`, `phy.addr`. Each one has a guard:
+- anytime
+- not in OP
+- idle only: refused while cycling, and takes effect at the next `start`
+
+SDO transfers are refused in OP. In SAFE_OP they work, but they stall the
+process data while they run.
+
+**Extending.** Commands and parameters are registered per module, so a new
+feature adds its own table without touching the shell:
+
+```c
+static int cmd_foo(int argc, char **argv) { ...; return 0; }
+static const ufc_shell_cmd_t foo_cmds[] = {
+    { "foo", "<n>", "does foo", cmd_foo },
+};
+static int32_t foo_gain = 5;
+static const ufc_param_t foo_params[] = {
+    UFC_PARAM_I32("foo.gain", &foo_gain, 0, 10, UFC_PARAM_NOT_OP, NULL, "foo gain"),
+};
+void foo_shell_init(void) { UFC_SHELL_REGISTER_GROUP(foo_cmds, "foo"); UFC_PARAM_REGISTER(foo_params); }
+```
+
+Then call `foo_shell_init()` from `apps/console/main.c`. Anything that
+touches SOEM or RMII becomes a new `UFC_REQ_*` handled in `ufc_ec.c`. The
+parameter layer (`ufc_param_set_value` / `ufc_param_get_value`, by name or
+index) is also the hook for the planned I2C config channel from grblHAL, so
+both paths share the same range checks and state guards.
 
 ## Bring-up apps, mapped to the bring-up plan
 

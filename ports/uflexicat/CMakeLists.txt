@@ -37,7 +37,19 @@ add_library(ufc_common INTERFACE)
 target_sources(ufc_common INTERFACE
   ${CMAKE_CURRENT_LIST_DIR}/common/ufc_board.c
   ${CMAKE_CURRENT_LIST_DIR}/common/ufc_cycle.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_lbtest.c
 )
+
+# Shell-driven firmware modules (core 0 shell, core 1 EtherCAT)
+add_library(ufc_console_lib INTERFACE)
+target_sources(ufc_console_lib INTERFACE
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_shell.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_param.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_ec.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_phy_cmds.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_sys_cmds.c
+)
+target_link_libraries(ufc_console_lib INTERFACE ufc_common hardware_watchdog pico_bootrom)
 target_include_directories(ufc_common INTERFACE ${CMAKE_CURRENT_LIST_DIR}/common)
 target_link_libraries(ufc_common INTERFACE
   soem
@@ -65,3 +77,5 @@ set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/../../samples/slaveinfo/sl
   PROPERTIES COMPILE_DEFINITIONS "main=soem_slaveinfo_main"
              COMPILE_OPTIONS "-Wno-format;-Wno-unused-variable;-Wno-sign-compare")
 ufc_app(ufc_dc_sync_test apps/dc_sync_test/main.c)
+ufc_app(ufc_console      apps/console/main.c)
+target_link_libraries(ufc_console ufc_console_lib)
