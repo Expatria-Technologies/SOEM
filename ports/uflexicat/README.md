@@ -7,7 +7,9 @@ EtherCAT MainDevice firmware for the uFlexiCAT daughtercard: an RP2350
 DC-locked cyclic engine and the bring-up apps. The SOEM port itself is in
 `osal/pico`, `oshw/pico` and `cmake/PICO.cmake`.
 
-Status: builds clean with Pico SDK 2.2.0. **Not yet run on hardware.**
+Status: builds clean with Pico SDK 2.2.0 and 2.3.1. Tested on a bare Pico 2
+with TX->RX jumpers (no PHY, no slaves), see [Hardware test results](#hardware-test-results).
+**Not yet run on the daughtercard, with a LAN8720A, or against a real slave.**
 
 ## Build
 
@@ -123,6 +125,34 @@ Jumper TX to RX on a bare Pico 2: GP12->GP15, GP13->GP16, GP14->GP17.
   AL-status read in the slack every 400 cycles. After a while, `stats` should
   show `no_frame 0`, `overruns 0`, a steady `rtt` and `timer DWT`. `stop` ends it.
 
+## Hardware test results
+
+2026-12-09/10, `ufc_console` on a bare Pico 2 (RP2350A, 200 MHz, 1.15 V,
+running from SRAM), SDK 2.3.1, TX->RX jumpers as above, no PHY, no slaves.
+
+| Test | Result |
+| --- | --- |
+| REF_CLK on GP18 (PIO, 12 mA fast slew) | 50 MHz, clean edges on the scope |
+| `lbtest 10000` | 10000/10000 ok, 0 CRC errors |
+| `sweep` (1000 frames per point) | passes at `rmii.rx_delay` 3..6 for every `rmii.refclk_phase` 0..3, fails at 0..2 and 7+. That is the whole 4-sample bit, as expected with zero-skew jumpers |
+| `scan` | "no slaves (wkc 0)", immediately |
+| `start dry` at 4 kHz, 76,456 cycles | `no_frame 0`, `overruns 0`, 0 CRC errors; RTT 12.6..14.9 us; cycle-start late max 60 ns (DWT) |
+| GP14 (TX_EN) on the scope | one 5.76 us frame (72 B incl. preamble) every 250 us |
+
+Found and fixed during these tests:
+- RX left trailing dibits in the ISR, so the next frame was shifted 2 bits
+  (exactly 1 frame in 4 passed). Fixed with `mov isr, null` at end of frame
+  in both RX programs (pico-raw-rmii-link).
+- Running from XIP flash, RTT max was 59..109 us (cache misses when core 0's
+  USB/shell code evicted the cycle path). Running from SRAM (`copy_to_ram`)
+  brought it to 14.9 us.
+
+What these tests do not cover: TX and RX are only checked against each
+other, so a fault mirrored on both sides (bit order, CRC) would pass; the
+LAN8720A's timing (the `sweep` window will move); real WKCs, DC and state
+changes. Those need the daughtercard: PHY ID over MDIO, `sweep` in PHY
+loopback, Wireshark on a PC, then `scan`/`start` against a slave.
+
 ## Bring-up apps, mapped to the bring-up plan
 
 **Stages 3–4: `ufc_phy_loopback`.** Reads the LAN8720A over MDIO (ID
@@ -173,9 +203,12 @@ trim. Keys: `o` re-request OP, `i` INIT, `c` clear.
   `rmii_recv_frame`. The application initialises the PHY and RMII before
   `ecx_init()`, and the ifname is ignored. There is no cable redundancy (one
   port).
-- SOEM is sized down in `CMakeLists.txt` (32 slaves, 8 mailboxes). The DC
-  test uses about 100 KB of RAM.
-- To revisit on hardware: hot paths still run from XIP flash, the RX
-  end-of-frame handling has not been checked against CRS_DV toggling at end
-  of frame, and the 1.15 V / 200 MHz overclock needs qualifying over
-  temperature.
+- SOEM is sized down in `CMakeLists.txt` (32 slaves, 8 mailboxes).
+  `ufc_console` uses about 218 KB of the 512 KB SRAM, code included (it runs
+  from SRAM; `-DUFC_RUN_FROM_FLASH=ON` goes back to XIP). No heap: OSAL
+  mutexes come from a static pool and nothing links `malloc`.
+- Core 1 runs on an 8 KB stack (`ufc_launch_core1`); SOEM's `ecx_map_sii`
+  alone needs about 3.1 KB, more than the SDK's 2 KB default.
+- To revisit on the daughtercard: the RX end-of-frame handling against the
+  LAN8720A's CRS_DV toggling at end of frame (the ISR clear should cover
+  it), and the 1.15 V / 200 MHz overclock over temperature.
