@@ -63,6 +63,8 @@ static int cmd_mdio(int argc, char **argv)
     return UFC_SHELL_EUSAGE;
 }
 
+static bool no_phy_noted;   // print the no-PHY hint once per command
+
 static bool loopback_set(bool on)
 {
     if (on && ufc_ec_is_cycling()) {
@@ -70,8 +72,9 @@ static bool loopback_set(bool on)
         return false;
     }
     if (rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_ID1) == 0xFFFF) {
-        if (on) printf("no PHY on MDIO %ld: running without PHY loopback (needs TX->RX jumpers "
+        if (on && !no_phy_noted) printf("no PHY on MDIO %ld: running without PHY loopback (needs TX->RX jumpers "
                        "GP12->15, GP13->16, GP14->17)\n", (long)phy_addr);
+        no_phy_noted = true;
         return true;
     }
     rmii_mdio_write((uint8_t)phy_addr, RMII_PHY_REG_BMCR,
@@ -104,6 +107,7 @@ static int cmd_lbtest(int argc, char **argv)
 {
     uint32_t n = 10000;
     if (argc > 1 && !ufc_parse_u32(argv[1], &n)) return UFC_SHELL_EUSAGE;
+    no_phy_noted = false;
     if (!loopback_set(true)) return UFC_SHELL_EFAIL;
     ufc_lbtest_stats_t total = {0};
     // chunks keep each core-1 request short
@@ -129,6 +133,7 @@ static int cmd_sweep(int argc, char **argv)
     uint32_t n = 1000, dmax = 12;
     if (argc > 1 && !ufc_parse_u32(argv[1], &n)) return UFC_SHELL_EUSAGE;
     if (argc > 2 && (!ufc_parse_u32(argv[2], &dmax) || dmax > 31)) return UFC_SHELL_EUSAGE;
+    no_phy_noted = false;
     if (!loopback_set(true)) return UFC_SHELL_EFAIL;
 
     const ufc_param_t *p_ph = ufc_param_find("rmii.refclk_phase");
