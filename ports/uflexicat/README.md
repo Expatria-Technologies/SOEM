@@ -133,7 +133,7 @@ running from SRAM), SDK 2.3.1, TX->RX jumpers as above, no PHY, no slaves.
 | Test | Result |
 | --- | --- |
 | REF_CLK on GP18 (PIO, 12 mA fast slew) | 50 MHz, clean edges on the scope |
-| `lbtest 10000` | 10000/10000 ok, 0 CRC errors |
+| `lbtest 1000` | 1000/1000 ok, 0 CRC errors |
 | `sweep` (1000 frames per point) | passes at `rmii.rx_delay` 3..6 for every `rmii.refclk_phase` 0..3, fails at 0..2 and 7+. That is the whole 4-sample bit, as expected with zero-skew jumpers |
 | `scan` | "no slaves (wkc 0)", immediately |
 | `start dry` at 4 kHz, 76,456 cycles | `no_frame 0`, `overruns 0`, 0 CRC errors; RTT 12.6..14.9 us; cycle-start late max 60 ns (DWT) |
