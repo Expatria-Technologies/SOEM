@@ -27,10 +27,8 @@ toolchain and its own CMake. SOEM needs CMake 3.28 or newer, so an older
 system CMake on the PATH won't work. **Compile Project** builds
 `build/ufc_console.uf2`. Tested with SDK 2.2.0 and 2.3.1.
 
-A plain build produces only `ufc_console.uf2`, the main firmware with the
-command shell. Add `-DUFC_BUILD_BRINGUP_APPS=ON` to also build the scripted
-bring-up apps `ufc_phy_loopback`, `ufc_slaveinfo` and `ufc_dc_sync_test`.
-Console is USB CDC. Each app waits a few seconds for the port to open.
+The build produces one firmware, `ufc_console.uf2`, with the command shell.
+Console is USB CDC; it waits a few seconds for the port to open.
 
 Options (pass as `-D...` in `CFLAGS` or add to the target):
 
@@ -166,29 +164,19 @@ LAN8720A's timing (the `sweep` window will move); real WKCs, DC and state
 changes. Those need the daughtercard: PHY ID over MDIO, `sweep` in PHY
 loopback, Wireshark on a PC, then `scan`/`start` against a slave.
 
-## Bring-up apps, mapped to the bring-up plan
+## Bring-up plan stages in the console
 
-**Stages 3–4: `ufc_phy_loopback`.** Reads the LAN8720A over MDIO (ID
-0007/C0Fx, straps MODE=111 and PHYAD=0, EDPWRDOWN=0) and scans addresses if
-address 0 is silent. It then sets BMCR=0x6100 (near-end loopback, 100FD) and
-sweeps REF_CLK phase 0..3 × RX delay 0..12 with PRBS frames of 60–1514 bytes,
-comparing every byte. It prints the pass matrix, picks the centre of the
-widest passing RX window and soaks there. The pass criterion is 10⁶ frames
-with zero errors. Keys: `s` sweep, `r` registers, `c` clear.
-
-**Stage 6: `ufc_slaveinfo`.** SOEM's own `samples/slaveinfo/slaveinfo.c`,
-compiled unchanged with `main` renamed, so you can diff its output against
-Linux slaveinfo on the same slave. It runs with `-map` first. Keys: `m`, `s`
-(`-sdo`), anything else for plain output.
-
-**Stages 7–8: `ufc_dc_sync_test`.** Core 1 owns EtherCAT. It configures the
-slaves with manual state change, runs `ecx_configdc`, and sets
-`ecx_dcsync0(cycle, shift)` on every DC slave before SAFE_OP. It then cycles
-at 4 kHz for 1.5 s in SAFE_OP so the slaves' DC loops converge, and requests
-OP. Outputs stay zero, so a CiA 402 drive stays disabled. Core 0 prints once
-a second: cycles/s, WKC, missed frames, overruns, worst wake-up lateness,
-round trip min..max, and DC phase error min..max with the current period
-trim. Keys: `o` re-request OP, `i` INIT, `c` clear.
+- **Stages 3-4, PHY and RMII timing:** `phy` (ID 0007/C0Fx, straps
+  MODE=111, PHYAD=0), `loopback on`, `sweep` (REF_CLK phase x RX delay,
+  sets the centre of the widest window), then `lbtest 1000000` as the soak
+  (pass: zero errors). `loopback off` before scanning.
+- **Stage 6, slave discovery:** `scan`, `slaves`, `sdo r <slave> <index> <sub>`.
+  SOEM's full `slaveinfo -map/-sdo` dump is not in the console; add a
+  command for it if needed.
+- **Stages 7-8, DC/SYNC0 and OP:** `set ec.dc 1`, `start` (SAFE_OP, SYNC0 on
+  every DC slave, settle, then OP if `ec.auto_op`), `stats` for cycles,
+  WKC, missed frames, overruns, wake-up lateness, RTT and DC phase error.
+  Outputs stay zero, so a CiA 402 drive stays disabled. `state op|safeop|init`.
 
 ## Cyclic engine (common/ufc_cycle.c)
 

@@ -109,14 +109,3 @@ endfunction()
 
 ufc_app(ufc_console apps/console/main.c)
 target_link_libraries(ufc_console ufc_console_lib)
-
-# Scripted bring-up apps; the console covers the same tests interactively.
-option(UFC_BUILD_BRINGUP_APPS "Also build ufc_phy_loopback, ufc_slaveinfo, ufc_dc_sync_test" OFF)
-if (UFC_BUILD_BRINGUP_APPS)
-  ufc_app(ufc_phy_loopback apps/phy_loopback/main.c)
-  ufc_app(ufc_slaveinfo    apps/slaveinfo/main.c ${CMAKE_CURRENT_LIST_DIR}/../../samples/slaveinfo/slaveinfo.c)
-  set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/../../samples/slaveinfo/slaveinfo.c
-    PROPERTIES COMPILE_DEFINITIONS "main=soem_slaveinfo_main"
-               COMPILE_OPTIONS "-Wno-format;-Wno-unused-variable;-Wno-sign-compare")
-  ufc_app(ufc_dc_sync_test apps/dc_sync_test/main.c)
-endif()
