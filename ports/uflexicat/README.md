@@ -22,11 +22,12 @@ ninja -C build/uflexicat
 host library build). In the Raspberry Pi Pico extension use **Import
 Project** on that folder. The extension then supplies SDK 2.2.0, the 14.2
 toolchain and its own CMake. SOEM needs CMake 3.28 or newer, so an older
-system CMake on the PATH won't work. Build the `ufc_console` target.
+system CMake on the PATH won't work. **Compile Project** builds
+`build/ufc_console.uf2`. Tested with SDK 2.2.0 and 2.3.1.
 
-Outputs `ufc_console.uf2` (the main firmware with a command shell), plus the
-scripted bring-up apps `ufc_phy_loopback.uf2`, `ufc_slaveinfo.uf2` and
-`ufc_dc_sync_test.uf2`.
+A plain build produces only `ufc_console.uf2`, the main firmware with the
+command shell. Add `-DUFC_BUILD_BRINGUP_APPS=ON` to also build the scripted
+bring-up apps `ufc_phy_loopback`, `ufc_slaveinfo` and `ufc_dc_sync_test`.
 Console is USB CDC. Each app waits a few seconds for the port to open.
 
 Options (pass as `-D...` in `CFLAGS` or add to the target):
