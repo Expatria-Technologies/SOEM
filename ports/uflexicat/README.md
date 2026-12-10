@@ -80,6 +80,7 @@ the 4 kHz loop needs. Type `help` for the list.
 | system | `version`, `uptime`, `clocks`, `reboot`, `bootsel` |
 | config | `params [prefix]`, `get <name>`, `set <name> <value>` |
 | phy | `phy`, `mdio r/w`, `loopback on/off`, `lbtest [n]`, `sweep [n] [max]` |
+| i2c | `i2c <cmd> [bytes|"text"]`: run one I2C protocol request locally |
 | ethercat | `scan`, `start [dry]`, `stop`, `state safeop/op/init`, `slaves`, `sdo r/w ...`, `stats [clear]` |
 
 Parameters (`params` lists them with ranges): `ec.cycle_ns`,
@@ -113,6 +114,18 @@ touches SOEM or RMII becomes a new `UFC_REQ_*` handled in `ufc_ec.c`. The
 parameter layer (`ufc_param_set_value` / `ufc_param_get_value`, by name or
 index) is also the hook for the planned I2C config channel from grblHAL, so
 both paths share the same range checks and state guards.
+
+## I2C command and debug channel
+
+`ufc_console` is also an I2C target on GP6/GP7 (I2C1) for grblHAL: parameter
+get/set by index, a status block, EtherCAT state requests, SDO access and a
+tunnel to this shell. The address is a build option because the FlexiHAL bus
+also carries the FlexiGPIO expander and an EEPROM:
+`-DUFC_I2C_ADDR=0x2A` (default). Protocol: [docs/i2c_protocol.md](docs/i2c_protocol.md).
+
+Without a controller, `i2c` runs a request through the same handler, e.g.
+`i2c 0x01` (PING), `i2c 0x02` (STATUS), `i2c 0x30 "stats"` then
+`i2c 0x31 0 0` (shell tunnel).
 
 ## Testing without a PHY
 

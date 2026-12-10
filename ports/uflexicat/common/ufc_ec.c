@@ -84,6 +84,7 @@ ufc_ec_state_t ufc_ec_state(void) { return state; }
 bool ufc_ec_is_cycling(void) { return cycling; }
 ecx_contextt *ufc_ec_ctx(void) { return &ctx; }
 ufc_cycle_stats_t *ufc_ec_stats(void) { return &stats; }
+bool ufc_ec_dc_locked(void) { return cycling && cyc_cfg.dc_lock; }
 
 const char *ufc_ec_state_name(ufc_ec_state_t s)
 {

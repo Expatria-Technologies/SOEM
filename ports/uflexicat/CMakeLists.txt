@@ -71,8 +71,13 @@ target_sources(ufc_console_lib INTERFACE
   ${CMAKE_CURRENT_LIST_DIR}/common/ufc_ec.c
   ${CMAKE_CURRENT_LIST_DIR}/common/ufc_phy_cmds.c
   ${CMAKE_CURRENT_LIST_DIR}/common/ufc_sys_cmds.c
+  ${CMAKE_CURRENT_LIST_DIR}/common/ufc_i2c.c
 )
-target_link_libraries(ufc_console_lib INTERFACE ufc_common hardware_watchdog pico_bootrom)
+target_link_libraries(ufc_console_lib INTERFACE ufc_common hardware_watchdog pico_bootrom
+                      hardware_i2c pico_i2c_slave)
+# I2C target address on the FlexiHAL's shared bus (FlexiGPIO expander + EEPROM)
+set(UFC_I2C_ADDR 0x2A CACHE STRING "7-bit I2C address of the daughtercard")
+target_compile_definitions(ufc_console_lib INTERFACE UFC_I2C_ADDR=${UFC_I2C_ADDR})
 target_include_directories(ufc_common INTERFACE ${CMAKE_CURRENT_LIST_DIR}/common)
 target_link_libraries(ufc_common INTERFACE
   soem

@@ -59,6 +59,7 @@ bool ufc_ec_is_cycling(void);
 // Read-only views for printing on core 0 (values may be mid-update).
 ecx_contextt *ufc_ec_ctx(void);
 ufc_cycle_stats_t *ufc_ec_stats(void);
+bool ufc_ec_dc_locked(void);   // cycling and following a DC reference clock
 
 // Registers the EtherCAT shell commands and ec.* / rmii.* parameters.
 void ufc_ec_shell_init(void);
