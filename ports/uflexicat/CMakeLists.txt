@@ -80,12 +80,20 @@ target_link_libraries(ufc_common INTERFACE
   hardware_clocks
 )
 
+option(UFC_RUN_FROM_FLASH "Execute in place from flash instead of copying the image to SRAM" OFF)
+
 function(ufc_app name)
   add_executable(${name} ${ARGN})
   target_link_libraries(${name} ufc_common)
   target_compile_options(${name} PRIVATE -Wall -Wextra -Wno-unused-parameter)
   pico_enable_stdio_usb(${name} 1)
   pico_enable_stdio_uart(${name} 0)
+  # Run entirely from SRAM: the boot code copies the image out of flash, so
+  # XIP cache misses can't stall the cycle loop. ~150 KB code + ~110 KB data
+  # fits in the RP2350's 520 KB. Set UFC_RUN_FROM_FLASH=ON to go back to XIP.
+  if (NOT UFC_RUN_FROM_FLASH)
+    pico_set_binary_type(${name} copy_to_ram)
+  endif()
   pico_add_extra_outputs(${name})
 endfunction()
 
