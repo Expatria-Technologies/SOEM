@@ -48,8 +48,26 @@ int main(void)
     if (ufc_ec_state() == UFC_EC_DOWN) printf("EtherCAT core did not come up (RMII init failed?)\n");
 
     printf("type 'help'\nufc> ");
+
+#ifdef PICO_DEFAULT_LED_PIN
+    // Heartbeat on the Pico 2's LED (GP25, unused by the daughtercard):
+    // 1 Hz while idle, 4 Hz while cycling, solid on if the EtherCAT core is down.
+    gpio_init(PICO_DEFAULT_LED_PIN);
+    gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
+#endif
+    absolute_time_t next_blink = get_absolute_time();
+    bool led = false;
+
     for (;;) {
         ufc_shell_poll();
+#ifdef PICO_DEFAULT_LED_PIN
+        if (absolute_time_diff_us(get_absolute_time(), next_blink) <= 0) {
+            ufc_ec_state_t st = ufc_ec_state();
+            led = (st == UFC_EC_DOWN) ? true : !led;
+            gpio_put(PICO_DEFAULT_LED_PIN, led);
+            next_blink = make_timeout_time_ms(ufc_ec_is_cycling() ? 125 : 500);
+        }
+#endif
         sleep_us(500);
     }
 }
