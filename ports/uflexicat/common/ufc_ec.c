@@ -310,7 +310,7 @@ static void pre_send(ecx_contextt *c, void *user)
 static void post_recv(ecx_contextt *c, int wkc, void *user)
 {
     (void)c; (void)wkc; (void)user;
-    // Later: copy feedback into the SPI image and raise DAT_RDY.
+    // Later: copy feedback into the SPI image (the SPI transfer is the sync).
 }
 
 static void slack(ecx_contextt *c, void *user)

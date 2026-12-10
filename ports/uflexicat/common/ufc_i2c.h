@@ -48,10 +48,24 @@ enum {
     UFC_I2C_E_OVERRUN = 0x86,
 };
 
+// EC_IRQ / SPI header flags
+#define UFC_I2C_FLAG_REPLY  0x01   // a reply is waiting to be read
+#define UFC_I2C_FLAG_ATTN   0x02   // attention causes set: read STATUS
+
+// Attention causes (STATUS byte 3), cleared when STATUS is read
+#define UFC_I2C_ATTN_STATE  0x01   // EtherCAT state changed
+#define UFC_I2C_ATTN_FAULT  0x02   // entered FAULT
+#define UFC_I2C_ATTN_ERRORS 0x04   // no_frame / overrun / wkc_low grew while cycling
+#define UFC_I2C_ATTN_PHY    0x08   // PHY presence on MDIO changed
+
 uint8_t ufc_i2c_crc8(const uint8_t *p, size_t n);
 
-// Start the I2C target on I2C1 (GP6/GP7) at UFC_I2C_ADDR and register the
-// "i2c" shell test command.
+// For the cyclic SPI header: UFC_I2C_FLAG_* and the seq of the last reply.
+uint8_t ufc_i2c_flags(void);
+uint8_t ufc_i2c_reply_seq(void);
+
+// Start the I2C target on I2C1 (GP6/GP7) at UFC_I2C_ADDR, set up EC_IRQ
+// (GP8, active low) and register the "i2c" shell test command.
 void ufc_i2c_init(void);
 
 // Call from core 0's main loop. Handles a pending request, if any.

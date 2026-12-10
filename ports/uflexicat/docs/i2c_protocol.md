@@ -14,9 +14,11 @@ the I2C channel cannot disturb the 4 kHz cycle.
 
 ## Transactions
 
-The controller **writes a request**, then **polls by reading the response**
-until it is no longer BUSY. A request never holds the bus while the
-daughtercard works, and there is no clock stretching.
+The controller **writes a request**, then waits for **EC_IRQ** (or polls)
+and **reads the response**. A request never holds the bus while the
+daughtercard works, and there is no clock stretching. Polling (reading until
+the status is no longer BUSY) always works too, so EC_IRQ is an optimisation,
+not a requirement.
 
 ```
 write:  [cmd] [seq] [len] [payload: len bytes] [crc8]
@@ -87,7 +89,7 @@ SDO access is refused (E_STATE) while slaves are in OP, as in the shell.
 | 0 | u8 | ec_state (0 DOWN, 1 IDLE, 2 PRE_OP, 3 SAFE_OP settling, 4 SAFE_OP, 5 OP requested, 6 OP, 7 FAULT, 8 DRY) |
 | 1 | u8 | flags: bit0 cycling, bit1 PHY answers on MDIO, bit2 DC lock active |
 | 2 | u8 | slave count |
-| 3 | u8 | reserved |
+| 3 | u8 | attention causes since the last STATUS (see EC_IRQ), cleared by this read |
 | 4 | u32 | cycles (low 32 bits) |
 | 8 | i16 | last WKC |
 | 10 | i16 | expected WKC |
@@ -111,10 +113,47 @@ On the grblHAL side the intended use is a system command, e.g.
 `$EC=stats`, that tunnels the line and prints each output line back as
 `[EC:...]`, so the daughtercard console is reachable from any grblHAL sender.
 
-## Attention (planned)
+## EC_IRQ line (GP8, formerly DAT_RDY)
 
-So grblHAL need not poll STATUS, the cyclic SPI frame header will carry an
-attention bit (fault, state change). grblHAL then reads STATUS over I2C.
+The SPI transfer itself is the cycle sync (the daughtercard is the SPI
+master and pulls motion data from grblHAL each cycle), so GP8 is free for
+events. The daughtercard drives it **active low, open-drain style** (driven
+low or released, with pull-ups on both sides), so it reads inactive while the
+daughtercard resets.
+
+EC_IRQ is asserted while either of these is true:
+
+- **Reply ready:** a response to the last request has been published and
+  the controller has not yet read its first 3 bytes. Writing a new request
+  also clears it.
+- **Attention:** one or more causes are set. They are reported in STATUS
+  byte 3 and cleared by reading STATUS.
+
+| Cause bit | Meaning |
+| --- | --- |
+| 0x01 | EtherCAT state changed (includes DOWN -> IDLE after boot) |
+| 0x02 | entered FAULT |
+| 0x04 | no_frame / overrun / wkc_low counters grew while cycling |
+| 0x08 | PHY presence on MDIO changed |
+
+Suggested grblHAL handling: on an EC_IRQ falling edge (or level, from a
+low-priority task, never the stepper ISR), read the response if a request is
+outstanding, otherwise read STATUS.
+
+## SPI header flags
+
+The same state rides in the header of every cyclic SPI frame the
+daughtercard sends (every 250 us at 4 kHz), so grblHAL's SPI-complete handler
+can see it without touching I2C:
+
+| Field | Meaning |
+| --- | --- |
+| `flags u8` | bit0 reply ready, bit1 attention (same as EC_IRQ's two sources) |
+| `reply_seq u8` | `seq` of the last published I2C reply |
+| `ec_state u8` | as STATUS byte 0 |
+
+(Firmware: `ufc_i2c_flags()` and `ufc_i2c_reply_seq()`. The SPI frame
+itself is specified with the link work.)
 
 ## Testing without a controller
 

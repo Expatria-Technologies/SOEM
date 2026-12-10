@@ -61,7 +61,7 @@ Code extension) is fine. With Ubuntu's toolchain, configure with
 | MDC / MDIO | GP19 / GP20 |
 | SPI0 to grblHAL (later): SCLK, MOSI, MISO, CS0 | GP2, GP3, GP4, GP5 |
 | I2C1 SDA / SCL | GP6 / GP7 |
-| DAT_RDY | GP8 |
+| EC_IRQ (was DAT_RDY) | GP8, active low, to grblHAL |
 
 Checked against schematic rev A3 (2026-12-07). The module is a Pico 2
 (RP2350A), so `PICO_BOARD=pico2` is correct.

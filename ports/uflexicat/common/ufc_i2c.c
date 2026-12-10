@@ -88,6 +88,69 @@ static stdio_driver_t cap_driver = {
 #endif
 };
 
+// --------------------------------------------------------- EC_IRQ line --
+// Active low, open-drain style (driven low or released; pull-ups both sides).
+// Asserted while a reply is waiting to be read or attention causes are set.
+
+static volatile bool reply_pending;
+static volatile uint8_t attn;          // UFC_I2C_ATTN_* causes, cleared by STATUS
+static volatile uint8_t reply_seq;     // seq of the last published reply
+static ufc_ec_state_t attn_last_state;
+static uint32_t attn_last_errs;
+static volatile bool phy_present;
+
+static uint32_t err_total(void)
+{
+    ufc_cycle_stats_t *st = ufc_ec_stats();
+    return st->no_frame + st->overruns + st->wkc_low;
+}
+
+static void irq_pin_update(void)
+{
+    bool on = reply_pending || attn;
+    gpio_set_dir(UFC_PIN_EC_IRQ, on);   // out (low) = asserted, in = released
+}
+
+uint8_t ufc_i2c_flags(void)
+{
+    return (uint8_t)((reply_pending ? UFC_I2C_FLAG_REPLY : 0) | (attn ? UFC_I2C_FLAG_ATTN : 0));
+}
+
+uint8_t ufc_i2c_reply_seq(void) { return reply_seq; }
+
+static void attn_set(uint8_t cause)
+{
+    uint32_t irq = save_and_disable_interrupts();
+    attn |= cause;
+    irq_pin_update();
+    restore_interrupts(irq);
+}
+
+static void attn_check(void)
+{
+    ufc_ec_state_t s = ufc_ec_state();
+    uint8_t c = 0;
+    if (s != attn_last_state) {
+        c |= UFC_I2C_ATTN_STATE;
+        if (s == UFC_EC_FAULT) c |= UFC_I2C_ATTN_FAULT;
+        attn_last_state = s;
+    }
+    uint32_t e = err_total();
+    if (e != attn_last_errs) {
+        if (ufc_ec_is_cycling() && e > attn_last_errs) c |= UFC_I2C_ATTN_ERRORS;
+        attn_last_errs = e;
+    }
+    if (c) attn_set(c);
+}
+
+void ufc_i2c_set_phy_present(bool present)
+{
+    if (present != phy_present) {
+        phy_present = present;
+        attn_set(UFC_I2C_ATTN_PHY);
+    }
+}
+
 // ------------------------------------------------------------ commands --
 
 static void cmd_ping(out_t *o)
@@ -99,9 +162,6 @@ static void cmd_ping(out_t *o)
     o->len = 5;
 }
 
-static volatile bool phy_present;
-void ufc_i2c_set_phy_present(bool present) { phy_present = present; }
-
 static void cmd_status(out_t *o)
 {
     ufc_cycle_stats_t *st = ufc_ec_stats();
@@ -112,6 +172,12 @@ static void cmd_status(out_t *o)
     p[0] = (uint8_t)ufc_ec_state();
     p[1] = (uint8_t)((ufc_ec_is_cycling() ? 1 : 0) | (phy_present ? 2 : 0) | (ufc_ec_dc_locked() ? 4 : 0));
     p[2] = (uint8_t)ctx->slavecount;
+    uint32_t irq = save_and_disable_interrupts();
+    p[3] = attn;                       // causes since the last STATUS, then cleared
+    attn = 0;
+    irq_pin_update();
+    restore_interrupts(irq);
+    attn_last_errs = err_total();
     wr32(p + 4, (uint32_t)st->cycles);
     wr16(p + 8, (uint16_t)(int16_t)st->last_wkc);
     wr16(p + 10, (uint16_t)(int16_t)st->expected_wkc);
@@ -339,6 +405,7 @@ static uint8_t resp_a[UFC_I2C_FRAME_MAX], resp_b[UFC_I2C_FRAME_MAX];
 static uint8_t *volatile resp_cur = resp_a;   // what reads return
 static volatile uint8_t resp_cur_len;
 static uint8_t tx_idx;
+static volatile bool resp_final;   // resp_cur is a real reply, not BUSY/IDLE
 
 static void make_simple(uint8_t *f, uint8_t status, uint8_t seq)
 {
@@ -374,9 +441,15 @@ static void __not_in_flash_func(i2c_handler)(i2c_inst_t *i2c, i2c_slave_event_t 
                 make_simple(f, UFC_I2C_BUSY, rx_len > 1 ? rx_buf[1] : 0);
                 resp_cur = f;
                 resp_cur_len = 4;
+                resp_final = false;
+                if (reply_pending) { reply_pending = false; irq_pin_update(); }
                 busy = true;
                 req_pending = true;
             }
+        }
+        if (tx_idx >= 3 && resp_final && reply_pending) {
+            reply_pending = false;          // controller has read the reply header
+            irq_pin_update();
         }
         rx_len = 0;
         rx_overflow = false;
@@ -387,6 +460,7 @@ static void __not_in_flash_func(i2c_handler)(i2c_inst_t *i2c, i2c_slave_event_t 
 
 void ufc_i2c_poll(void)
 {
+    attn_check();
     if (!req_pending) return;
     uint8_t *f = (resp_cur == resp_a) ? resp_b : resp_a;   // the one reads aren't using
     size_t n = ufc_i2c_process(req_buf, req_len, f);
@@ -398,8 +472,12 @@ void ufc_i2c_poll(void)
     uint32_t irq = save_and_disable_interrupts();
     resp_cur = f;
     resp_cur_len = (uint8_t)n;
+    resp_final = true;
+    reply_seq = f[1];
+    reply_pending = true;
     req_pending = false;
     busy = false;
+    irq_pin_update();
     restore_interrupts(irq);
 }
 
@@ -479,6 +557,8 @@ static int cmd_i2c(int argc, char **argv)
     static uint8_t resp[UFC_I2C_FRAME_MAX];
     size_t rn = ufc_i2c_process(req, n + 4, resp);
     dump_frame(resp, rn);
+    printf("EC_IRQ %s (flags 0x%02x)\n", gpio_is_dir_out(UFC_PIN_EC_IRQ) ? "asserted" : "released",
+           ufc_i2c_flags());
     return 0;
 }
 
@@ -488,6 +568,13 @@ static const ufc_shell_cmd_t i2c_cmds[] = {
 
 void ufc_i2c_init(void)
 {
+    gpio_init(UFC_PIN_EC_IRQ);
+    gpio_put(UFC_PIN_EC_IRQ, 0);
+    gpio_pull_up(UFC_PIN_EC_IRQ);
+    gpio_set_dir(UFC_PIN_EC_IRQ, GPIO_IN);   // released
+    attn_last_state = ufc_ec_state();
+    attn_last_errs = err_total();
+
     make_simple(resp_a, UFC_I2C_IDLE, 0);
     resp_cur = resp_a;
     resp_cur_len = 4;

@@ -10,7 +10,8 @@
  *   MDC/MDIO  GP19 / GP20 (R23 1.5k pull-up on MDIO)
  *   SPI0      GP2 SPI_SCLK, GP3 SPI_MOSI (SPI0 TX), GP4 SPI_MISO (SPI0 RX),
  *             GP5 SPI_CS0 (R25 1.5k pull-up)  -- link to grblHAL, later
- *   DAT_RDY   GP8 (to FlexiHAL header pin 8)
+ *   EC_IRQ    GP8 (to FlexiHAL header pin 8; was DAT_RDY). Active low,
+ *             open-drain style: I2C reply ready / attention, see ufc_i2c.h
  *   I2C1      GP6 SDA / GP7 SCL (pull-ups on the FlexiHAL)
  *   MCU_RUN   RP2350 RUN pin (R1 10k pull-up), not a GPIO
  * PHY straps: MODE[2:0]=111 (R10/R11/R13), PHYAD0 internal pull-down,
@@ -31,7 +32,7 @@
 #define UFC_PIN_SPI_CS         5
 #define UFC_PIN_SDA            6
 #define UFC_PIN_SCL            7
-#define UFC_PIN_DAT_RDY        8
+#define UFC_PIN_EC_IRQ         8
 #define UFC_PIN_RMII_TX_BASE   12
 #define UFC_PIN_RMII_RX_BASE   15
 #define UFC_PIN_RMII_REFCLK    18
