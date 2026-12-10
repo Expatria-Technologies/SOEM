@@ -525,10 +525,14 @@ static int cmd_stats(int argc, char **argv)
     printf("cycles %" PRIu64 "  wkc %d/%d  wkc_low %lu  no_frame %lu  overruns %lu\n",
            stats.cycles, stats.last_wkc, stats.expected_wkc, (unsigned long)stats.wkc_low,
            (unsigned long)stats.no_frame, (unsigned long)stats.overruns);
-    printf("window: late max %lu ns  rtt %lu..%lu ns  dc err %ld..%ld ns  toff %ld ns\n",
+    printf("window: late max %lu ns  rtt %lu..%lu ns  ",
            (unsigned long)stats.late_max_ns, (unsigned long)stats.rtt_min_ns,
-           (unsigned long)stats.rtt_max_ns, (long)stats.dc_err_min_ns, (long)stats.dc_err_max_ns,
-           (long)stats.toff_ns);
+           (unsigned long)stats.rtt_max_ns);
+    if (stats.dc_err_min_ns <= stats.dc_err_max_ns)
+        printf("dc err %ld..%ld ns  toff %ld ns\n", (long)stats.dc_err_min_ns,
+               (long)stats.dc_err_max_ns, (long)stats.toff_ns);
+    else
+        printf("dc err - (no DC samples)\n");
     rmii_stats_t rs;
     rmii_get_stats(&rs);
     printf("rmii: rx %lu ok %lu crc_bad %lu short %lu too_long %lu  tx %lu dropped %lu\n",
