@@ -49,6 +49,7 @@ void ufc_board_rmii_config(rmii_ethernet_config_t *cfg, uint8_t refclk_phase, ui
     cfg->rx_mode = RMII_RX_OVERSAMPLED;
     cfg->rx_sample_delay = rx_sample_delay;
     cfg->phy_reset_us = 1000;      // > 100 us of stable REF_CLK before nRST rises
+    cfg->fast_io = true;           // 12 mA fast-slew REF_CLK, 8 mA fast TX pads
 }
 
 bool ufc_board_rmii_init(uint8_t refclk_phase, uint8_t rx_sample_delay)
