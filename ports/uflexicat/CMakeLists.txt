@@ -28,6 +28,11 @@ if (EXISTS ${picoVscode})
 endif()
 # ====================================================================================
 set(PICO_BOARD pico2 CACHE STRING "Board type")
+# copy_to_ram builds a boot_stage2 executable whose .dis step looks for picotool
+# in its own scope; on Windows that can miss the VS Code extension's picotool
+# and try to compile picotool from source (no host compiler). The coprocessor
+# disassembly annotation is all we lose.
+set(PICO_NO_COPRO_DIS 1)
 include(pico_sdk_import.cmake)
 
 project(ufc_console C CXX ASM)   # named after the main app so the Pico extension finds it
