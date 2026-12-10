@@ -73,3 +73,5 @@ uint64_t ufc_cyc_now(void);
 uint32_t ufc_cyc_to_ns(uint64_t cyc);
 // false if the DWT counter is not counting and the 1 us timer is used instead
 bool ufc_cyc_is_dwt(void);
+// "DWT", "1us fallback", or not probed yet (the cycle loop probes it on core 1)
+const char *ufc_cyc_timer_name(void);

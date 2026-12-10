@@ -8,6 +8,7 @@
 
 static uint32_t cyc_per_us;   // sysclk MHz
 static bool use_dwt;
+static volatile bool cyc_checked;   // set once the cycle loop has probed DWT
 
 // On Armv8-M the DWT cycle counter does not count in Secure state unless
 // secure non-invasive debug is allowed. Stock RP2350 parts allow it, but a
@@ -23,11 +24,18 @@ static void cyc_init(void)
     busy_wait_us_32(10);
     uint32_t b = m33_hw->dwt_cyccnt;
     use_dwt = (b - a) > cyc_per_us * 5u;
+    cyc_checked = true;
 }
 
 bool ufc_cyc_is_dwt(void)
 {
     return use_dwt;
+}
+
+const char *ufc_cyc_timer_name(void)
+{
+    if (!cyc_checked) return "not probed yet (first 'start')";
+    return use_dwt ? "DWT" : "1us fallback";
 }
 
 uint64_t __not_in_flash_func(ufc_cyc_now)(void)

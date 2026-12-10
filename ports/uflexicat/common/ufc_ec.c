@@ -476,7 +476,7 @@ static int cmd_stats(int argc, char **argv)
         return 0;
     }
     printf("state %s  cycling %d  timer %s\n", ufc_ec_state_name(state), cycling,
-           ufc_cyc_is_dwt() ? "DWT" : "1us fallback");
+           ufc_cyc_timer_name());
     printf("cycles %" PRIu64 "  wkc %d/%d  wkc_low %lu  no_frame %lu  overruns %lu\n",
            stats.cycles, stats.last_wkc, stats.expected_wkc, (unsigned long)stats.wkc_low,
            (unsigned long)stats.no_frame, (unsigned long)stats.overruns);
