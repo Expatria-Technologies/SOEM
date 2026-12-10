@@ -22,6 +22,7 @@
 #include <stdio.h>
 
 #include "pico/multicore.h"
+#include "PicoRawRMII_MDIO.h"
 #include "pico/stdlib.h"
 
 #include "ufc_board.h"
@@ -47,25 +48,42 @@ int main(void)
     while (ufc_ec_state() == UFC_EC_DOWN && absolute_time_diff_us(get_absolute_time(), until) > 0) sleep_ms(1);
     if (ufc_ec_state() == UFC_EC_DOWN) printf("EtherCAT core did not come up (RMII init failed?)\n");
 
+    // RMII init cannot tell whether a PHY is attached (it only starts PIO and
+    // DMA), so ask the PHY over MDIO. Re-checked once a second below.
+    bool phy_ok = rmii_mdio_read(UFC_PHY_ADDR, RMII_PHY_REG_ID1) != 0xFFFF;
+    printf("PHY at MDIO %d: %s\n", UFC_PHY_ADDR,
+           phy_ok ? "present" : "NOT FOUND (no LAN8720, nRST low, or MDIO wiring)");
+
     printf("type 'help'\nufc> ");
 
 #ifdef PICO_DEFAULT_LED_PIN
     // Heartbeat on the Pico 2's LED (GP25, unused by the daughtercard):
-    // 1 Hz while idle, 4 Hz while cycling, solid on if the EtherCAT core is down.
+    //   solid on        EtherCAT core down (RMII init failed)
+    //   short blip/1 s  no PHY answering on MDIO
+    //   1 Hz blink      PHY present, idle
+    //   4 Hz blink      process data cycling
     gpio_init(PICO_DEFAULT_LED_PIN);
     gpio_set_dir(PICO_DEFAULT_LED_PIN, GPIO_OUT);
 #endif
     absolute_time_t next_blink = get_absolute_time();
+    absolute_time_t next_phy_check = make_timeout_time_ms(1000);
     bool led = false;
 
     for (;;) {
         ufc_shell_poll();
+        if (absolute_time_diff_us(get_absolute_time(), next_phy_check) <= 0) {
+            next_phy_check = make_timeout_time_ms(1000);
+            phy_ok = rmii_mdio_read(UFC_PHY_ADDR, RMII_PHY_REG_ID1) != 0xFFFF;
+        }
 #ifdef PICO_DEFAULT_LED_PIN
         if (absolute_time_diff_us(get_absolute_time(), next_blink) <= 0) {
-            ufc_ec_state_t st = ufc_ec_state();
-            led = (st == UFC_EC_DOWN) ? true : !led;
+            uint32_t ms;
+            if (ufc_ec_state() == UFC_EC_DOWN) { led = true; ms = 500; }
+            else if (ufc_ec_is_cycling())      { led = !led; ms = 125; }
+            else if (phy_ok)                   { led = !led; ms = 500; }
+            else                               { led = !led; ms = led ? 50 : 950; }
             gpio_put(PICO_DEFAULT_LED_PIN, led);
-            next_blink = make_timeout_time_ms(ufc_ec_is_cycling() ? 125 : 500);
+            next_blink = make_timeout_time_ms(ms);
         }
 #endif
         sleep_us(500);
