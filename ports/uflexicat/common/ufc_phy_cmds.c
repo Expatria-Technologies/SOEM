@@ -69,6 +69,11 @@ static bool loopback_set(bool on)
         printf("refused while cycling\n");
         return false;
     }
+    if (rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_ID1) == 0xFFFF) {
+        if (on) printf("no PHY on MDIO %ld: running without PHY loopback (needs TX->RX jumpers "
+                       "GP12->15, GP13->16, GP14->17)\n", (long)phy_addr);
+        return true;
+    }
     rmii_mdio_write((uint8_t)phy_addr, RMII_PHY_REG_BMCR,
                     on ? (RMII_BMCR_LOOPBACK | RMII_BMCR_SPEED100 | RMII_BMCR_FULLDPLX)
                        : (RMII_BMCR_ANEN | 0x0200 /* restart AN */));
@@ -114,7 +119,8 @@ static int cmd_lbtest(int argc, char **argv)
            (unsigned long)total.sent, (unsigned long)total.ok, (unsigned long)total.bad_data,
            (unsigned long)total.bad_len, (unsigned long)total.lost,
            total.ok == total.sent ? "PASS" : "FAIL");
-    printf("PHY left in loopback; 'loopback off' before scan\n");
+    if (rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_ID1) != 0xFFFF)
+        printf("PHY left in loopback; 'loopback off' before scan\n");
     return total.ok == total.sent ? 0 : UFC_SHELL_EFAIL;
 }
 
