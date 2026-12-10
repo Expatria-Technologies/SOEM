@@ -2,13 +2,31 @@
 #
 #   git submodule update --init ports/uflexicat/lib/pico-raw-rmii-link
 #   cmake -S ports/uflexicat -B build/uflexicat -G Ninja -DPICO_SDK_PATH=/path/to/pico-sdk
+#
+# VS Code: open THIS folder (ports/uflexicat), not the SOEM root, and use the
+# Raspberry Pi Pico extension's "Import Project". The block below lets the
+# extension supply the SDK 2.2.0, toolchain 14.2 and its own CMake (>= 3.28).
 #   ninja -C build/uflexicat
 #
 # Pico SDK 2.1+ (tested with 2.2.0). PICO_BOARD defaults to pico2 (RP2350A);
 # set -DPICO_BOARD=... for an RP2354 board file once one exists.
 
-cmake_minimum_required(VERSION 3.28)
+cmake_minimum_required(VERSION 3.28)   # SOEM itself requires 3.28
 
+# == DO NOT EDIT THE FOLLOWING LINES for the Raspberry Pi Pico VS Code Extension to work ==
+if(WIN32)
+    set(USERHOME $ENV{USERPROFILE})
+else()
+    set(USERHOME $ENV{HOME})
+endif()
+set(sdkVersion 2.2.0)
+set(toolchainVersion 14_2_Rel1)
+set(picotoolVersion 2.2.0-a4)
+set(picoVscode ${USERHOME}/.pico-sdk/cmake/pico-vscode.cmake)
+if (EXISTS ${picoVscode})
+    include(${picoVscode})
+endif()
+# ====================================================================================
 set(PICO_BOARD pico2 CACHE STRING "Board type")
 include(pico_sdk_import.cmake)
 
