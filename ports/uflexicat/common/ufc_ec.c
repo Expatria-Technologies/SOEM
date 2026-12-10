@@ -88,7 +88,7 @@ ufc_cycle_stats_t *ufc_ec_stats(void) { return &stats; }
 const char *ufc_ec_state_name(ufc_ec_state_t s)
 {
     static const char *n[] = {"DOWN", "IDLE", "PRE_OP", "SAFE_OP(settling)", "SAFE_OP",
-                              "OP requested", "OP", "FAULT"};
+                              "OP requested", "OP", "FAULT", "DRY"};
     return (unsigned)s < sizeof(n) / sizeof(n[0]) ? n[s] : "?";
 }
 
@@ -109,8 +109,48 @@ static void do_scan(ufc_ec_req_t *r)
     snprintf(r->msg, sizeof(r->msg), n > 0 ? "%d slaves in PRE_OP" : "no slaves (wkc %d)", n);
 }
 
+// "start dry": cycle a 16-byte LRW with no slaves. With a TX->RX jumper or
+// PHY loopback every frame comes back with WKC 0, which exercises the whole
+// SOEM cyclic path (datagram build, index stack, nicdrv, RMII, receive
+// matching) and the cycle timer at the real rate. With a live but empty
+// port, every cycle counts as no_frame.
+static void do_start_dry(ufc_ec_req_t *r)
+{
+    if (state != UFC_EC_IDLE && state != UFC_EC_PREOP) {
+        snprintf(r->msg, sizeof(r->msg), "stop first");
+        r->result = -1;
+        return;
+    }
+    ec_groupt *grp = &ctx.grouplist[0];
+    memset(grp, 0, sizeof(*grp));
+    memset(IOmap, 0, 16);
+    grp->logstartaddr = 0x00010000;
+    grp->Obytes = 8;
+    grp->Ibytes = 8;
+    grp->outputs = IOmap;
+    grp->inputs = IOmap + 8;
+    grp->nsegments = 1;
+    grp->IOsegment[0] = 16;
+    ctx.slavelist[0].hasdc = FALSE;
+    stats.expected_wkc = 0;
+
+    cyc_cfg.cycle_ns = p_cycle_ns;
+    cyc_cfg.recv_timeout_us = p_cycle_ns / 2000u;
+    cyc_cfg.debug_gpio = p_debug_gpio;
+    cyc_cfg.dc_lock = false;
+
+    state_cycles = 0;
+    state = UFC_EC_DRY;
+    stop_cycle = false;
+    cycling = true;
+    r->result = 0;
+    snprintf(r->msg, sizeof(r->msg), "DRY: cycling a 16 B LRW every %lu ns, no slaves; 'stats', then 'stop'",
+             (unsigned long)p_cycle_ns);
+}
+
 static void do_start(ufc_ec_req_t *r)
 {
+    if (r->a[0] == 1) { do_start_dry(r); return; }
     if (state != UFC_EC_PREOP) {
         snprintf(r->msg, sizeof(r->msg), "need PRE_OP (run scan first; after stop, scan again)");
         r->result = -1;
@@ -280,6 +320,7 @@ static void slack(ecx_contextt *c, void *user)
     case UFC_EC_OP:
     case UFC_EC_SAFEOP:
     case UFC_EC_FAULT:
+    case UFC_EC_DRY:
         // AL status at ~10 Hz at 4 kHz: a few datagrams, fits in the slack
         if ((state_cycles % 400u) == 0) {
             ecx_readstate(c);
@@ -383,6 +424,10 @@ static int cmd_scan(int argc, char **argv)
 static int cmd_start(int argc, char **argv)
 {
     ufc_ec_req_t r = { .type = UFC_REQ_START };
+    if (argc > 1) {
+        if (strcmp(argv[1], "dry")) return UFC_SHELL_EUSAGE;
+        r.a[0] = 1;
+    }
     return run(&r, 15000);
 }
 
@@ -496,7 +541,7 @@ static int cmd_stats(int argc, char **argv)
 
 static const ufc_shell_cmd_t ec_cmds[] = {
     { "scan",   "",                     "find slaves (-> PRE_OP)", cmd_scan },
-    { "start",  "",                     "map, DC/SYNC0, SAFE_OP, start cycling (auto OP if ec.auto_op)", cmd_start },
+    { "start",  "[dry]",                "map, DC/SYNC0, SAFE_OP, start cycling (auto OP if ec.auto_op); dry = no slaves, dummy LRW", cmd_start },
     { "stop",   "",                     "INIT and stop cycling", cmd_stop },
     { "state",  "<init|safeop|op>",     "request an AL state while cycling", cmd_state },
     { "slaves", "",                     "list slaves with AL state/status", cmd_slaves },

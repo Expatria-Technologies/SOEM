@@ -21,6 +21,7 @@ typedef enum {
     UFC_EC_OP_REQUESTED,
     UFC_EC_OP,
     UFC_EC_FAULT,            // cycling, but a slave left OP or OP timed out
+    UFC_EC_DRY,              // "start dry": cycling a dummy LRW with no slaves (loopback/timing test)
 } ufc_ec_state_t;
 
 typedef enum {

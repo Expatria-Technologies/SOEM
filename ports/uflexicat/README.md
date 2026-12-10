@@ -78,7 +78,7 @@ the 4 kHz loop needs. Type `help` for the list.
 | system | `version`, `uptime`, `clocks`, `reboot`, `bootsel` |
 | config | `params [prefix]`, `get <name>`, `set <name> <value>` |
 | phy | `phy`, `mdio r/w`, `loopback on/off`, `lbtest [n]`, `sweep [n] [max]` |
-| ethercat | `scan`, `start`, `stop`, `state safeop/op/init`, `slaves`, `sdo r/w ...`, `stats [clear]` |
+| ethercat | `scan`, `start [dry]`, `stop`, `state safeop/op/init`, `slaves`, `sdo r/w ...`, `stats [clear]` |
 
 Parameters (`params` lists them with ranges): `ec.cycle_ns`,
 `ec.sync0_shift_ns`, `ec.dc`, `ec.auto_op`, `ec.settle_cycles`,
@@ -111,6 +111,17 @@ touches SOEM or RMII becomes a new `UFC_REQ_*` handled in `ufc_ec.c`. The
 parameter layer (`ufc_param_set_value` / `ufc_param_get_value`, by name or
 index) is also the hook for the planned I2C config channel from grblHAL, so
 both paths share the same range checks and state guards.
+
+## Testing without a PHY
+
+Jumper TX to RX on a bare Pico 2: GP12->GP15, GP13->GP16, GP14->GP17.
+
+- `lbtest 10000` and `sweep` check PIO TX, oversampled RX, DMA ring and CRC.
+- `scan` should answer "no slaves" quickly. That is SOEM's full detect path
+  (BWR/BRD, index matching, nicdrv), with every datagram returning WKC 0.
+- `start dry` cycles a 16-byte LRW at `ec.cycle_ns` with no slaves, plus an
+  AL-status read in the slack every 400 cycles. After a while, `stats` should
+  show `no_frame 0`, `overruns 0`, a steady `rtt` and `timer DWT`. `stop` ends it.
 
 ## Bring-up apps, mapped to the bring-up plan
 

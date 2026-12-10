@@ -138,7 +138,7 @@ void __not_in_flash_func(ufc_cycle_run)(ecx_contextt *ctx, const ufc_cycle_cfg_t
         stats->last_wkc = wkc;
         if (wkc == EC_NOFRAME) {
             stats->no_frame++;
-        } else if (wkc < stats->expected_wkc || wkc <= 0) {
+        } else if (wkc < stats->expected_wkc || (wkc <= 0 && stats->expected_wkc > 0)) {
             stats->wkc_low++;
         }
 
