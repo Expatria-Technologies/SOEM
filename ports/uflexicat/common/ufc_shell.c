@@ -160,9 +160,30 @@ bool ufc_parse_u32(const char *s, uint32_t *out)
 
 bool ufc_parse_float(const char *s, float *out)
 {
-    char *end;
-    float v = strtof(s, &end);
-    if (end == s || *end) return false;
-    *out = v;
+    // Hand-rolled instead of strtof: newlib's strtod allocates from the heap
+    // (Balloc), and this keeps the firmware malloc-free. Accepts
+    // [+-]digits[.digits][e[+-]digits]; good to float precision for params.
+    const char *p = s;
+    bool neg = false, any = false;
+    if (*p == '+' || *p == '-') neg = (*p++ == '-');
+    double v = 0.0;
+    while (*p >= '0' && *p <= '9') { v = v * 10.0 + (*p++ - '0'); any = true; }
+    if (*p == '.') {
+        p++;
+        double scale = 0.1;
+        while (*p >= '0' && *p <= '9') { v += (*p++ - '0') * scale; scale *= 0.1; any = true; }
+    }
+    if (!any) return false;
+    if (*p == 'e' || *p == 'E') {
+        p++;
+        bool eneg = false;
+        int e = 0, ed = 0;
+        if (*p == '+' || *p == '-') eneg = (*p++ == '-');
+        while (*p >= '0' && *p <= '9' && e < 400) { e = e * 10 + (*p++ - '0'); ed++; }
+        if (!ed) return false;
+        while (e--) v = eneg ? v / 10.0 : v * 10.0;
+    }
+    if (*p) return false;
+    *out = (float)(neg ? -v : v);
     return true;
 }

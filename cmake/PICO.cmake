@@ -46,7 +46,11 @@ target_link_libraries(soem PUBLIC
   $<BUILD_INTERFACE:hardware_vreg_headers>
 )
 
+# soem doesn't link pico_standard_link, so it misses the SDK's per-function
+# sections; without them --gc-sections can't drop unused SOEM code/tables.
 target_compile_options(soem PRIVATE
+  -ffunction-sections
+  -fdata-sections
   -Wall
   -Wextra
   -Wno-unused-parameter

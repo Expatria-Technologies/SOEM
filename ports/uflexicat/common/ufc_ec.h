@@ -45,7 +45,7 @@ typedef struct {
     char msg[96];            // human-readable outcome, filled by core 1
 } ufc_ec_req_t;
 
-// Launch with multicore_launch_core1(ufc_ec_core1_main).
+// Launch with ufc_launch_core1(ufc_ec_core1_main) (8 KB stack; see ufc_board.h).
 void ufc_ec_core1_main(void);
 
 // Core 0: run a request on core 1 and wait for it (core 0 blocks, core 1

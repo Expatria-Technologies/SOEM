@@ -62,3 +62,15 @@ bool ufc_board_rmii_init(uint8_t refclk_phase, uint8_t rx_sample_delay)
     }
     return true;
 }
+
+#include "pico/multicore.h"
+
+#ifndef UFC_CORE1_STACK_BYTES
+#define UFC_CORE1_STACK_BYTES 8192
+#endif
+static uint32_t ufc_core1_stack[UFC_CORE1_STACK_BYTES / sizeof(uint32_t)];
+
+void ufc_launch_core1(void (*entry)(void))
+{
+    multicore_launch_core1_with_stack(entry, ufc_core1_stack, sizeof(ufc_core1_stack));
+}

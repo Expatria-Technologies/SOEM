@@ -18,6 +18,12 @@
 #include "pico/time.h"
 #include "pico/mutex.h"
 #include "pico/multicore.h"
+#include "hardware/sync.h"
+#include "soem/ec_options.h"
+
+#ifndef OSAL_PICO_CORE1_STACK
+#define OSAL_PICO_CORE1_STACK 8192
+#endif
 
 /* Seconds from 1970-01-01 to 2000-01-01. osal_current_time() returns
  * this plus uptime, so ecx_configdc() starts DC system time at uptime. */
@@ -95,6 +101,8 @@ void osal_free(void *ptr)
 static void (*core1_func)(void *);
 static void *core1_param;
 static volatile bool core1_used;
+/* SOEM's ecx_map_sii alone needs ~3.1 KB of stack; the SDK default is 2 KB */
+static uint32_t core1_stack[OSAL_PICO_CORE1_STACK / sizeof(uint32_t)];
 
 static void core1_trampoline(void)
 {
@@ -115,7 +123,7 @@ int osal_thread_create(void *thandle, int stacksize, void *func, void *param)
    core1_used = true;
    core1_func = (void (*)(void *))func;
    core1_param = param;
-   multicore_launch_core1(core1_trampoline);
+   multicore_launch_core1_with_stack(core1_trampoline, core1_stack, sizeof(core1_stack));
    if (thandle)
    {
       *(void **)thandle = (void *)core1_trampoline;
@@ -128,19 +136,44 @@ int osal_thread_create_rt(void *thandle, int stacksize, void *func, void *param)
    return osal_thread_create(thandle, stacksize, func, param);
 }
 
+/* Mutexes come from a static pool, so SOEM never touches the heap.
+ * Users: 3 in nicdrv, 1 for the mailbox pool, 1 per group mailbox queue
+ * (EC_MAXGROUP). ecx_config_init re-creates the group ones on every scan,
+ * so callers destroy the old ones first (see ufc_ec.c do_scan). */
+#ifndef OSAL_PICO_MUTEX_POOL
+#define OSAL_PICO_MUTEX_POOL (8 + EC_MAXGROUP)
+#endif
+static mutex_t mutex_pool[OSAL_PICO_MUTEX_POOL];
+static bool mutex_used[OSAL_PICO_MUTEX_POOL];
+
 void *osal_mutex_create(void)
 {
-   mutex_t *m = (mutex_t *)malloc(sizeof(mutex_t));
+   uint32_t irq = save_and_disable_interrupts();
+   void *m = NULL;
+   for (int i = 0; i < OSAL_PICO_MUTEX_POOL; i++)
+   {
+      if (!mutex_used[i])
+      {
+         mutex_used[i] = true;
+         m = &mutex_pool[i];
+         break;
+      }
+   }
+   restore_interrupts(irq);
    if (m)
    {
-      mutex_init(m);
+      mutex_init((mutex_t *)m);
    }
    return m;
 }
 
 void osal_mutex_destroy(void *mutex)
 {
-   free(mutex);
+   mutex_t *m = (mutex_t *)mutex;
+   if (m >= &mutex_pool[0] && m < &mutex_pool[OSAL_PICO_MUTEX_POOL])
+   {
+      mutex_used[m - mutex_pool] = false;
+   }
 }
 
 void osal_mutex_lock(void *mutex)

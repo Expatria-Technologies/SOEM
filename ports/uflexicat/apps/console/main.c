@@ -42,7 +42,7 @@ int main(void)
     ufc_phy_shell_init();
     ufc_ec_shell_init();
 
-    multicore_launch_core1(ufc_ec_core1_main);
+    ufc_launch_core1(ufc_ec_core1_main);
     // PHY reset + RMII bring-up on core 1
     absolute_time_t until = make_timeout_time_ms(3000);
     while (ufc_ec_state() == UFC_EC_DOWN && absolute_time_diff_us(get_absolute_time(), until) > 0) sleep_ms(1);

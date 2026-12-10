@@ -58,6 +58,10 @@
 // wait_usb_ms for a host to open the port so early output is not lost.
 void ufc_board_init(uint32_t wait_usb_ms);
 
+// Launch core 1 on an 8 KB stack in main SRAM. The SDK default (2 KB in
+// SCRATCH_X) is too small: SOEM's ecx_map_sii alone uses ~3.1 KB.
+void ufc_launch_core1(void (*entry)(void));
+
 // Fill an rmii-link config for this board (PIO REF_CLK, oversampled RX).
 void ufc_board_rmii_config(rmii_ethernet_config_t *cfg, uint8_t refclk_phase, uint8_t rx_sample_delay);
 

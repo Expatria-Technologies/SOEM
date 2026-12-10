@@ -204,7 +204,7 @@ int main(void)
     printf("uFlexiCAT DC/SYNC0 timing test: cycle %u ns, SYNC0 shift %d ns\n",
            UFC_CYCLE_NS, UFC_SYNC0_SHIFT_NS);
 
-    multicore_launch_core1(core1_main);
+    ufc_launch_core1(core1_main);
 
     uint64_t last_cycles = 0;
     for (;;) {

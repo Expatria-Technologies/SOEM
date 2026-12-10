@@ -103,6 +103,14 @@ static void do_scan(ufc_ec_req_t *r)
 {
     if (cycling) { snprintf(r->msg, sizeof(r->msg), "stop first"); r->result = -1; return; }
     ctx.manualstatechange = 1;   // SYNC0 must be set before PRE_OP -> SAFE_OP
+    // ecx_config_init clears grouplist and creates a new mailbox-queue mutex
+    // per group; hand the previous ones back to the OSAL pool first.
+    for (int g = 0; g < EC_MAXGROUP; g++) {
+        if (ctx.grouplist[g].mbxtxqueue.mbxmutex) {
+            osal_mutex_destroy(ctx.grouplist[g].mbxtxqueue.mbxmutex);
+            ctx.grouplist[g].mbxtxqueue.mbxmutex = NULL;
+        }
+    }
     int n = ecx_config_init(&ctx);
     r->result = n > 0 ? n : -1;
     state = n > 0 ? UFC_EC_PREOP : UFC_EC_IDLE;
@@ -122,7 +130,9 @@ static void do_start_dry(ufc_ec_req_t *r)
         return;
     }
     ec_groupt *grp = &ctx.grouplist[0];
+    ec_mbxqueuet q = grp->mbxtxqueue;   // keep its mutex (OSAL pool)
     memset(grp, 0, sizeof(*grp));
+    grp->mbxtxqueue = q;
     memset(IOmap, 0, 16);
     grp->logstartaddr = 0x00010000;
     grp->Obytes = 8;
