@@ -1,0 +1,3 @@
+[submodule "ports/uflexicat/lib/pico-raw-rmii-link"]
+	path = ports/uflexicat/lib/pico-raw-rmii-link
+	url = https://github.com/andrewmarles/pico-raw-rmii-link.git
