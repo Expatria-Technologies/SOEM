@@ -63,6 +63,8 @@ static int cmd_mdio(int argc, char **argv)
     return UFC_SHELL_EUSAGE;
 }
 
+#define LAN8720_REG_SCSIR 27   // special control/status indications (auto-MDIX control)
+
 static bool no_phy_noted;   // print the no-PHY hint once per command
 
 static bool loopback_set(bool on)
@@ -77,6 +79,10 @@ static bool loopback_set(bool on)
         no_phy_noted = true;
         return true;
     }
+    if (!on) {   // auto-MDIX back on (AMDIXCTRL bit 15 = 0); other bits kept
+        uint16_t v = rmii_mdio_read((uint8_t)phy_addr, LAN8720_REG_SCSIR);
+        rmii_mdio_write((uint8_t)phy_addr, LAN8720_REG_SCSIR, (uint16_t)(v & ~0x8000u));
+    }
     rmii_mdio_write((uint8_t)phy_addr, RMII_PHY_REG_BMCR,
                     on ? (RMII_BMCR_LOOPBACK | RMII_BMCR_SPEED100 | RMII_BMCR_FULLDPLX)
                        : (RMII_BMCR_ANEN | 0x0200 /* restart AN */));
@@ -84,9 +90,29 @@ static bool loopback_set(bool on)
     return true;
 }
 
+// External loop (RJ45 loopback plug, pins 1->3 and 2->6): a PHY can't
+// autonegotiate with itself, so force 100FD, and pin MDI so auto-MDIX
+// doesn't keep swapping pairs.
+static bool ext_loop_set(void)
+{
+    if (ufc_ec_is_cycling()) { printf("refused while cycling\n"); return false; }
+    uint16_t v = rmii_mdio_read((uint8_t)phy_addr, LAN8720_REG_SCSIR);
+    v = (uint16_t)((v | 0x8000u) & ~0x2000u);   // AMDIXCTRL=1 (manual), CH_SELECT=0 (MDI)
+    rmii_mdio_write((uint8_t)phy_addr, LAN8720_REG_SCSIR, v);
+    rmii_mdio_write((uint8_t)phy_addr, RMII_PHY_REG_BMCR, RMII_BMCR_SPEED100 | RMII_BMCR_FULLDPLX);
+    sleep_ms(20);
+    return true;
+}
+
 static int cmd_loopback(int argc, char **argv)
 {
     if (argc != 2) return UFC_SHELL_EUSAGE;
+    if (!strcmp(argv[1], "ext")) {
+        if (!ext_loop_set()) return UFC_SHELL_EFAIL;
+        printf("external loop mode: 100FD forced, AN off, MDI fixed. Fit the loopback plug,\n"
+               "check 'phy' shows link 1, then 'lbtest <n> ext'\n");
+        return 0;
+    }
     bool on = !strcmp(argv[1], "on");
     if (!on && strcmp(argv[1], "off")) return UFC_SHELL_EUSAGE;
     if (!loopback_set(on)) return UFC_SHELL_EFAIL;
@@ -106,9 +132,11 @@ static bool lbtest(uint32_t n, ufc_lbtest_stats_t *st)
 static int cmd_lbtest(int argc, char **argv)
 {
     uint32_t n = 10000;
+    bool ext = argc > 2 && !strcmp(argv[2], "ext");
     if (argc > 1 && !ufc_parse_u32(argv[1], &n)) return UFC_SHELL_EUSAGE;
+    if (argc > 2 && !ext) return UFC_SHELL_EUSAGE;
     no_phy_noted = false;
-    if (!loopback_set(true)) return UFC_SHELL_EFAIL;
+    if (!ext && !loopback_set(true)) return UFC_SHELL_EFAIL;
     ufc_lbtest_stats_t total = {0};
     // chunks keep each core-1 request short
     for (uint32_t done = 0; done < n;) {
@@ -123,7 +151,7 @@ static int cmd_lbtest(int argc, char **argv)
            (unsigned long)total.sent, (unsigned long)total.ok, (unsigned long)total.bad_data,
            (unsigned long)total.bad_len, (unsigned long)total.lost,
            total.ok == total.sent ? "PASS" : "FAIL");
-    if (rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_ID1) != 0xFFFF)
+    if (!ext && rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_ID1) != 0xFFFF)
         printf("PHY left in loopback; 'loopback off' before scan\n");
     return total.ok == total.sent ? 0 : UFC_SHELL_EFAIL;
 }
@@ -183,8 +211,8 @@ static const ufc_param_t phy_params[] = {
 static const ufc_shell_cmd_t phy_cmds[] = {
     { "phy",      "",                 "LAN8720A ID, straps, link, speed, errors", cmd_phy },
     { "mdio",     "r <reg> | w <reg> <val>", "raw PHY register access", cmd_mdio },
-    { "loopback", "on|off",           "PHY near-end loopback (BMCR 0x6100)", cmd_loopback },
-    { "lbtest",   "[frames]",         "loopback frame test (default 10000)", cmd_lbtest },
+    { "loopback", "on|off|ext",       "PHY near-end loopback (BMCR 0x6100); ext = forced 100FD for an RJ45 loopback plug", cmd_loopback },
+    { "lbtest",   "[frames] [ext]",   "loopback frame test (default 10000); ext = leave PHY mode alone", cmd_lbtest },
     { "sweep",    "[frames] [max_rx_delay]", "REF_CLK phase x RX delay sweep, sets the best", cmd_sweep },
 };
 
