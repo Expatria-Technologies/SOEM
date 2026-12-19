@@ -164,6 +164,13 @@ LAN8720A's timing (the `sweep` window will move); real WKCs, DC and state
 changes. Those need the daughtercard: PHY ID over MDIO, `sweep` in PHY
 loopback, Wireshark on a PC, then `scan`/`start` against a slave.
 
+### Daughtercard (LAN8720A), 2026-12-19
+
+| Test | Result |
+| --- | --- |
+| `phy` | ID 0007/c0f1, BMCR 3000, BMSR 7809, straps MODE=111 PHYAD=0 (after fixing MDIO read timing: reads had been one bit late) |
+| `loopback on`, `sweep` | `rmii.rx_delay` 3..6 passes for every `rmii.refclk_phase` 0..3, same as the jumpers. Default RX delay moved from 3 to 4 |
+
 ## Bring-up plan stages in the console
 
 - **Stages 3-4, PHY and RMII timing:** `phy` (ID 0007/C0Fx, straps

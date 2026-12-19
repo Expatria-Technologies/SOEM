@@ -47,12 +47,14 @@
 #define UFC_PIN_DEBUG          (-1)
 #endif
 
-// RMII timing knobs. Defaults until the Stage 4 loopback sweep picks values.
+// RMII timing knobs, from the Stage 4 sweep on the daughtercard (2026-12-19,
+// LAN8720A near-end loopback): every REF_CLK phase passes, RX delay passes
+// at 3..6 (the whole 4-sample bit). 4 is inside the window; 3 was its edge.
 #ifndef UFC_REFCLK_PHASE
 #define UFC_REFCLK_PHASE       0
 #endif
 #ifndef UFC_RX_SAMPLE_DELAY
-#define UFC_RX_SAMPLE_DELAY    3
+#define UFC_RX_SAMPLE_DELAY    4
 #endif
 
 // Set vreg + 200 MHz sysclk, then start stdio (USB CDC). Waits up to
