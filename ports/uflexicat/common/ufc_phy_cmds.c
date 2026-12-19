@@ -31,8 +31,8 @@ static int cmd_phy(int argc, char **argv)
     uint16_t pscsr = rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_PSCSR);
     uint16_t secr = rmii_mdio_read((uint8_t)phy_addr, RMII_PHY_REG_SECR);
     static const char *spd[8] = {"?", "10HD", "100HD", "?", "?", "10FD", "100FD", "?"};
-    printf("PHY @%lu ID %04x/%04x %s\n", (unsigned long)phy_addr, id1, id2,
-           (id1 == 0x0007 && (id2 & 0xFFF0) == 0xC0F0) ? "LAN8720A" : "UNEXPECTED");
+    printf("PHY @%lu ID %04x/%04x %s (mdio rev %d)\n", (unsigned long)phy_addr, id1, id2,
+           (id1 == 0x0007 && (id2 & 0xFFF0) == 0xC0F0) ? "LAN8720A" : "UNEXPECTED", RMII_MDIO_REV);
     printf("  BMCR %04x%s  BMSR %04x link %u an_done %u  speed %s\n", bmcr,
            (bmcr & RMII_BMCR_LOOPBACK) ? " (LOOPBACK)" : "", bmsr,
            (bmsr & RMII_BMSR_LINK) ? 1 : 0, (bmsr & RMII_BMSR_ANDONE) ? 1 : 0, spd[(pscsr >> 2) & 7]);
