@@ -536,9 +536,11 @@ static int cmd_stats(int argc, char **argv)
     printf("cycles %" PRIu64 "  wkc %d/%d  wkc_low %lu  no_frame %lu  overruns %lu\n",
            stats.cycles, stats.last_wkc, stats.expected_wkc, (unsigned long)stats.wkc_low,
            (unsigned long)stats.no_frame, (unsigned long)stats.overruns);
-    printf("window: late max %lu ns  rtt %lu..%lu ns  ",
-           (unsigned long)stats.late_max_ns, (unsigned long)stats.rtt_min_ns,
-           (unsigned long)stats.rtt_max_ns);
+    printf("window: late max %lu ns  ", (unsigned long)stats.late_max_ns);
+    if (stats.rtt_min_ns <= stats.rtt_max_ns)
+        printf("rtt %lu..%lu ns  ", (unsigned long)stats.rtt_min_ns, (unsigned long)stats.rtt_max_ns);
+    else
+        printf("rtt - (no frames back)  ");
     if (stats.dc_err_min_ns <= stats.dc_err_max_ns)
         printf("dc err %ld..%ld ns  toff %ld ns\n", (long)stats.dc_err_min_ns,
                (long)stats.dc_err_max_ns, (long)stats.toff_ns);
