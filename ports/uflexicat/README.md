@@ -170,6 +170,9 @@ loopback, Wireshark on a PC, then `scan`/`start` against a slave.
 | --- | --- |
 | `phy` | ID 0007/c0f1, BMCR 3000, BMSR 7809, straps MODE=111 PHYAD=0 (after fixing MDIO read timing: reads had been one bit late) |
 | `loopback on`, `sweep` | `rmii.rx_delay` 3..6 passes for every `rmii.refclk_phase` 0..3, same as the jumpers. Default RX delay moved from 3 to 4 |
+| `lbtest 100000` (PHY loopback) | 100000/100000 ok |
+| `loopback off`, no cable, `start dry` | 0 frames received (negative control) |
+| `loopback on`, `start dry` at 4 kHz, 433,531 cycles | `no_frame 0`, `overruns 0`, 0 CRC errors; RTT 14.0..15.4 us; late max 60 ns |
 
 ## Bring-up plan stages in the console
 
